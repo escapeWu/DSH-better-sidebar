@@ -1472,13 +1472,14 @@ test('the Plugins page can serve the shipped detail document image', async ({ pa
 })
 
 /**
- * Live preview ("Go Live") in a real browser: the page's own folder is served
- * from the token route, so its RELATIVE stylesheet and image load, and a save
- * reloads the frame. This is the regression the route exists for — the static
- * sandboxed preview is an opaque origin without the GUI cookie, so every
- * sub-resource was refused and pages rendered unstyled.
+ * Live preview in a real browser: the frame is a SELF-CONTAINED blob the
+ * trusted parent built from the live route, so the page's relative stylesheet
+ * and images are inside the document and the frame itself requests nothing
+ * (the Host 403s every `Sec-Fetch-Site: cross-site` request, which is what a
+ * sandboxed frame's own requests are). Before this, such pages rendered
+ * unstyled with broken images.
  */
-test('an HTML file previews live: relative assets load and a save reloads the frame', async ({ page }) => {
+test('an HTML file previews live with its relative assets, and a save reloads it', async ({ page }) => {
   await page.goto(PAGE_URL, { waitUntil: 'domcontentloaded' })
   await expect(page.locator('[data-dsh-better-sidebar]')).toBeAttached({ timeout: 90_000 })
   await dismissOnboarding(page)
@@ -1495,35 +1496,48 @@ test('an HTML file previews live: relative assets load and a save reloads the fr
   await expect(row, `the seeded "${LIVE_PAGE}" must appear in the explorer`).toHaveCount(1, { timeout: 30_000 })
   await row.click({ position: { x: 8, y: 8 } })
 
-  // The live frame: token route, still sandboxed, never same-origin.
-  const frame = pane.locator('iframe[src*="/sidebar/live/"]')
-  await expect(frame, 'the html viewer must frame the live route').toHaveCount(1, { timeout: 30_000 })
+  // The live frame: a blob document, still sandboxed, never same-origin.
+  const frame = pane.locator('iframe[src^="blob:"]')
+  await expect(frame, 'the html viewer must frame the inlined live document').toHaveCount(1, { timeout: 60_000 })
   const sandbox = await frame.getAttribute('sandbox')
   expect(sandbox, 'the live preview keeps the sandbox tokens').toContain('allow-scripts')
   expect(sandbox, 'the live preview must never gain same-origin').not.toContain('allow-same-origin')
   expect(sandbox, 'the live preview must never navigate the GUI').not.toContain('allow-top-navigation')
 
-  // The RELATIVE stylesheet and image really load (the whole point of the route).
   const liveFrame = await (async () => {
     await expect
-      .poll(() => page.frames().filter(candidate => candidate.url().includes('/sidebar/live/')).length, { timeout: 30_000 })
+      .poll(() => page.frames().filter(candidate => candidate.url().startsWith('blob:')).length, { timeout: 30_000 })
       .toBeGreaterThan(0)
-    return page.frames().find(candidate => candidate.url().includes('/sidebar/live/'))!
+    return page.frames().find(candidate => candidate.url().startsWith('blob:'))!
   })()
   await expect(liveFrame.locator('#title')).toHaveText('live preview probe', { timeout: 30_000 })
+  // The RELATIVE stylesheet and image are inside the document (the whole point).
   await expect
     .poll(async () => liveFrame.evaluate(() => getComputedStyle(document.body).backgroundColor), { timeout: 30_000 })
     .toBe('rgb(1, 2, 3)')
   expect(
     await liveFrame.evaluate(() => (document.getElementById('logo') as HTMLImageElement | null)?.naturalWidth ?? 0),
-    'the relative image must decode inside the live page',
+    'the relative image must decode inside the framed document',
   ).toBe(1)
 
-  // Saving the file reaches the page: the injected EventSource reloads it.
+  // Saving the file reaches the page: the live route's SSE makes the parent
+  // re-inline, and the frame swaps to the new document.
   writeFileSync(join(WORKSPACE_PATH, LIVE_PAGE), [
     '<!doctype html>',
     '<html><head><meta charset="utf-8"><link rel="stylesheet" href="live-demo.css"></head>',
     '<body><h1 id="title">live preview reloaded</h1></body></html>',
   ].join('\n'))
-  await expect(liveFrame.locator('#title')).toHaveText('live preview reloaded', { timeout: 30_000 })
+  await expect
+    .poll(async () => (await page.frames().filter(candidate => candidate.url().startsWith('blob:')).length) > 0, { timeout: 30_000 })
+    .toBe(true)
+  await expect
+    .poll(async () => {
+      for (const candidate of page.frames()) {
+        if (!candidate.url().startsWith('blob:')) continue
+        const text = await candidate.locator('#title').textContent().catch(() => null)
+        if (text === 'live preview reloaded') return true
+      }
+      return false
+    }, { timeout: 30_000 })
+    .toBe(true)
 })

@@ -1,12 +1,10 @@
 /**
  * Live preview ("Go Live") for the HTML previewer.
  *
- * Why this exists: the preview iframe is sandboxed WITHOUT `allow-same-origin`
- * (an opaque origin), so every sub-resource it requests (`./style.css`,
- * `img/logo.png`, a module script) reaches the host WITHOUT the GUI's auth
- * cookie and the fenced `/sidebar/html` route refuses it — the page renders
- * with broken images and no styles. A live preview serves the page's folder
- * from a route that needs no cookie because the URL itself is the capability:
+ * Why this exists: a preview needs the page's WHOLE FOLDER, not one file. The
+ * per-file `/sidebar/html` route cannot reach a sibling or an ancestor the page
+ * references, and it is fenced like every other route. A live preview serves
+ * the folder from a route whose capability is the URL itself:
  *
  *   /sidebar/live/<token>/<path…>      static files of one folder
  *   /sidebar/live/<token>/__live       Server-Sent Events: "reload" on change
@@ -17,21 +15,19 @@
  * leave the folder are refused) and expires after {@link LIVE_IDLE_MS} without
  * traffic or {@link LIVE_MAX_AGE_MS} at the latest.
  *
- * The page lives in an opaque origin, so its own requests are cross-origin:
- * every response carries `access-control-allow-origin: *` (no credentials are
- * ever involved) and answers `OPTIONS` preflights.
- *
- * Measured limit (real host, 0.2.3-alpha.3): the plugin routes sit behind the
- * Host's own request admission, which REFUSES `Origin: null` on every
- * anonymous `/sidebar` route (the same 403 `get /sidebar/file` answers). A
- * browser never sends `Origin` for a frame navigation or a `<link>` / `<img>` /
- * `<script src>` fetch, so the page and its assets load — but a sandboxed
- * page's own `fetch()` / XHR / module import *does* carry `Origin: null` and is
- * refused before this handler runs. That is unchanged from the static preview
- * and cannot be lifted from inside the plugin (never patch the host): pages
- * that read data at runtime need the unsandboxed mode. Root-relative references (`/css/a.css`) would
- * escape the token prefix, so HTML and CSS are rewritten to depth-relative
- * ones (prefix agnostic, which keeps reverse-proxied deployments working).
+ * The frame that shows a live page is SANDBOXED, so it is an opaque origin, and
+ * DSH's request admission refuses every `Sec-Fetch-Site: cross-site` request
+ * (measured on 0.2.3-alpha.3: same-origin / same-site / none pass, cross-site
+ * answers 403). A page inside such a frame therefore cannot fetch even its own
+ * folder: the request is refused before this handler runs. That is why
+ * `LivePreviewFrame` does not point the frame at this route — the TRUSTED
+ * parent fetches the document and every local resource through it and inlines
+ * them into a self-contained blob (`html-preview-inline.ts`). The route is what
+ * makes that possible: the parent can reach siblings AND ancestors of the page
+ * (`../shared/site.css`), which the per-file `/sidebar/html` route never could,
+ * and its SSE stream tells the parent when to re-inline. Every response still
+ * carries `access-control-allow-origin: *` and answers `OPTIONS`, so a document
+ * that is opened directly (a browser tab on the token URL) keeps working.
  *
  * No state is module-level: {@link createLivePreviews} owns the table and its
  * timers and is disposed with the plugin fiber.
