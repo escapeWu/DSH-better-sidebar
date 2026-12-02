@@ -157,6 +157,9 @@ describe('host plugin smoke', () => {
       '/sidebar/archive',
       '/sidebar/file',
       '/sidebar/html',
+      // Live preview: the one route whose authority is the URL token, not the
+      // GUI cookie (an opaque-origin preview iframe carries none).
+      '/sidebar/live',
     ])
     expect(upgrades.map(route => route.path)).toEqual([
       '/sidebar/ws/agent-opens',
@@ -1995,6 +1998,7 @@ describe('side card settings routes', () => {
       customCss: '',
       htmlViewerNoSandbox: false,
       htmlViewerDefaultUnsafe: false,
+      htmlViewerLive: true,
       // The enable-switch maps default to {} (everything on).
       tabsEnabled: {},
       viewersEnabled: {},

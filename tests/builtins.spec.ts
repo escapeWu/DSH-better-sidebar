@@ -473,14 +473,14 @@ describe('built-in file viewer registrations', () => {
     expect(service.matchFileViewer('archive.zzz')?.id).toBe('code')
   })
 
-  it('the html viewer declares its sandbox and default-unsafe related settings', () => {
+  it('the html viewer declares its live / sandbox / default-unsafe settings', () => {
     const { service } = setup()
     const toggles = service.getFileViewers().find(v => v.id === 'html')?.settings?.toggles ?? []
-    expect(toggles.map(t => t.key)).toEqual(['htmlViewerNoSandbox', 'htmlViewerDefaultUnsafe'])
-    expect(toggles[0]?.title).toBeDefined()
-    expect(toggles[0]?.desc).toBeDefined()
-    expect(toggles[1]?.title).toBeDefined()
-    expect(toggles[1]?.desc).toBeDefined()
+    expect(toggles.map(t => t.key)).toEqual(['htmlViewerLive', 'htmlViewerNoSandbox', 'htmlViewerDefaultUnsafe'])
+    for (const toggle of toggles) {
+      expect(toggle.title).toBeDefined()
+      expect(toggle.desc).toBeDefined()
+    }
   })
 
   it('the jsonl viewer carries the code viewer\'s single git-gutter toggle', () => {

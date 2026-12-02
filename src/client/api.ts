@@ -10,6 +10,7 @@
 import type { SidechatImageUpload } from '../sidechat-images.ts'
 import type { EditLimitReason } from '../editor-limits.ts'
 import { encodeHtmlUrl } from '../html-route.ts'
+import type { LiveStarted, LiveSummary } from '../live-preview.ts'
 import { hostRouteUrl } from './host-route-url.ts'
 import { resolveSidebarPath } from './paths.ts'
 import type {
@@ -691,6 +692,16 @@ export const api = {
    *  URLs are launched on the browser/client machine; reveal and local URLs
    *  keep using the host's platform opener. */
   openExternal,
+  /** Start (or reuse) the live-preview server of an HTML file's folder. */
+  liveStart: (scope: SessionScope, path: string, signal?: AbortSignal) =>
+    call<LiveStarted>('live.start', scopePayload(scope, { path }), signal),
+  liveStop: (token: string) => call<{ stopped: boolean }>('live.stop', { token }),
+  liveList: () => call<{ servers: LiveSummary[] }>('live.list', {}),
+}
+
+/** Absolute URL of a live-preview page (`entry` is already URL-encoded by the host). */
+export function liveUrl(started: LiveStarted): string {
+  return hostRouteUrl(`sidebar/live/${started.token}/${started.entry}`).href
 }
 
 /** Absolute URL of the media route for one path (images only). */

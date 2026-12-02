@@ -109,6 +109,9 @@ export function parsePrefs(value: unknown): SidebarPrefs {
     htmlViewerDefaultUnsafe: typeof record.htmlViewerDefaultUnsafe === 'boolean'
       ? record.htmlViewerDefaultUnsafe
       : SIDEBAR_PREFS_DEFAULTS.htmlViewerDefaultUnsafe,
+    htmlViewerLive: typeof record.htmlViewerLive === 'boolean'
+      ? record.htmlViewerLive
+      : SIDEBAR_PREFS_DEFAULTS.htmlViewerLive,
     clueSourcesEnabled: booleanMapOf(record.clueSourcesEnabled),
     clueSourcesMentionEnabled: booleanMapOf(record.clueSourcesMentionEnabled),
     cluePacksMentionEnabled: typeof record.cluePacksMentionEnabled === 'boolean'

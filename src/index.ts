@@ -33,6 +33,7 @@ import { resolveTarget } from './path-security.ts'
 import { searchFiles } from './fs-search.ts'
 import { compileExcludePatterns } from './exclude-patterns.ts'
 import { decodeHtmlUrl } from './html-route.ts'
+import { createLivePreviews, LIVE_ROUTE_PREFIX, type LivePreviews } from './live-preview.ts'
 import { registerBundleRoute } from './bundle-route.ts'
 import { createDirectoryWatchers, type DirectoryWatchers } from './fs-watch.ts'
 import { createSidechatPushHub } from './sidechat-push.ts'
@@ -539,6 +540,7 @@ function buildApi(
   assistantLive: AssistantLiveBuffer,
   archiveTasks: ArchiveTasks,
   sidechatSignal: AbortSignal,
+  live: LivePreviews,
 ): Record<string, ApiMethod> {
   /**
    * Same-key sharing for the shared cwd path. Every file/Git route below
@@ -1097,6 +1099,19 @@ function buildApi(
       for (const raw of paths) selected.push(resolveTarget(cwd, raw))
       return await archiveTasks.start({ sessionId, name, paths: selected })
     },
+    // Live preview of an HTML file (see live-preview.ts): mints the capability
+    // URL token for the folder the page needs. Fenced like every API method;
+    // only the returned token-bearing route itself is cookie-less.
+    'live.start': async (payload) => {
+      const { cwd } = await cwdOf(payload)
+      const file = resolveTarget(cwd, requireString(payload, 'path'))
+      if (!/\.html?$/iu.test(file)) throw new SidebarError('bad-request', 'live preview needs an .html file')
+      const info = await statFileForRoute(file)
+      if (!info.isFile()) throw new SidebarError('fs-error', 'not a file', 400)
+      return await live.startForFile(file, cwd)
+    },
+    'live.stop': (payload) => ({ stopped: live.stop(requireString(payload, 'token')) }),
+    'live.list': () => ({ servers: live.list() }),
     'archive.status': (payload) =>
       archiveTasks.status(requireString(payload, 'id'), requireString(payload, 'sessionId')),
     // Side Chat: create a side-thread child seeded with the parent's full
@@ -1472,7 +1487,9 @@ export function apply(ctx: Context, config?: SidebarConfig): void {
   ctx.effect(() => () => archiveTasks.dispose(), 'dsh-better-sidebar: archive task table')
   const sidechatLifetime = new AbortController()
   ctx.effect(() => () => { sidechatLifetime.abort() }, 'dsh-better-sidebar: sidechat admissions')
-  const api = buildApi(ctx, resolved, () => settingsFace, assistantLive, archiveTasks, sidechatLifetime.signal)
+  const livePreviews = createLivePreviews()
+  ctx.effect(() => () => { livePreviews.dispose() }, 'dsh-better-sidebar: live preview servers')
+  const api = buildApi(ctx, resolved, () => settingsFace, assistantLive, archiveTasks, sidechatLifetime.signal, livePreviews)
   // Concurrent LARGE-prompt admissions. Only a prompt body that may carry
   // encoded images is counted: the prompt's JSON metadata is capped at
   // SIDECHAT_METADATA_BYTES, so a body past that threshold is the only one
@@ -1898,6 +1915,18 @@ export function apply(ctx: Context, config?: SidebarConfig): void {
       }
     },
   }), 'dsh-better-sidebar: /sidebar/html preview route')
+
+  // ── Live preview route (cookie-less, token = capability) ───────────────
+  // The previewed page runs in an opaque-origin iframe, so its sub-resource
+  // requests carry no GUI credentials; the unguessable token in the path is
+  // what authorises them (minted only by the fenced `live.start` API). The
+  // handler is the whole policy: see live-preview.ts.
+  ctx.effect(() => ctx.webServer.register({
+    auth: 'anonymous',
+    kind: 'prefix',
+    path: LIVE_ROUTE_PREFIX.replace(/\/$/u, ''),
+    handler: (req, res) => livePreviews.handle(req, res),
+  }), 'dsh-better-sidebar: /sidebar/live preview route')
 
   // ── Agent opens push WebSocket ─────────────────────────────────────────
   // Pushes `sidebar_open` requests for one session to the sidebar view: the

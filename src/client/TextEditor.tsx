@@ -59,6 +59,9 @@ import { MdToc } from './md-toc.tsx'
 import { splitMermaidBlocks } from './mermaid-blocks.ts'
 import { localeSignature, t } from './locales.ts'
 import { HtmlPreviewFrame } from './HtmlPreviewFrame.tsx'
+import { LivePreviewFrame } from './LivePreviewFrame.tsx'
+import { isDesktopShell } from './desktop-env.ts'
+import { ActionButton } from './ui/index.ts'
 import type { EditorToolbarState, FileViewerProps } from './service.ts'
 import { Tabs } from './ui/index.ts'
 import css from './sidebar.module.css'
@@ -1081,6 +1084,15 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
   // access.
   const [localUnlock, setLocalUnlock] = useState(() => props.store?.getPrefs().htmlViewerDefaultUnsafe === true)
   const htmlNoSandbox = props.store?.getPrefs().htmlViewerNoSandbox === true || localUnlock
+  // Live preview: the page's folder is served from the plugin's token route so
+  // relative assets load and the page reloads on save. Per-file toggle seeded
+  // from the `htmlViewerLive` pref; never in the desktop shell (its `dsh-app:`
+  // scheme rejects an opaque subframe's requests — the inlining preview owns
+  // that case) and it falls back to the static preview if the server won't start.
+  const [liveOff, setLiveOff] = useState(() => props.store?.getPrefs().htmlViewerLive === false)
+  const [liveFailed, setLiveFailed] = useState(false)
+  const liveAvailable = !isDesktopShell() && !liveFailed
+  const liveOn = liveAvailable && !liveOff
 
   // Host-toolbar mode (the merged editor header renders the controls): skip
   // the own toolbar row, report the state after every relevant render (the
@@ -1263,18 +1275,36 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
             onUnlock={() => { setLocalUnlock(true) }}
             onRestore={() => { setLocalUnlock(false) }}
           />
-          {/* Route-src on a normal web page; in the desktop shell with the
-              sandbox ON the frame is a self-contained sandboxed blob (the
-              shell rejects an opaque subframe's dsh-app requests — see
-              HtmlPreviewFrame / html-preview-inline.ts). Never srcdoc: an
-              unsandboxed srcdoc frame inherits the parent origin. The preview
-              shows the SAVED file; the draft is only visible in edit mode. */}
-          <HtmlPreviewFrame
-            className={css.editorHtml}
-            src={htmlUrl(scope, path)}
-            title={path}
-            sandboxed={!htmlNoSandbox}
-          />
+          {liveAvailable && (
+            <div className={css.sandboxStatus + ' ' + css.sandboxStatusOn}>
+              <span className={css.sandboxStatusText} title={t('liveStatusOn')}>{liveOn ? t('liveStatusOn') : t('liveStart')}</span>
+              <ActionButton size="sm" className={css.sandboxAction} onClick={() => { setLiveOff(!liveOff) }}>
+                {liveOn ? t('liveStop') : t('liveStart')}
+              </ActionButton>
+            </div>
+          )}
+          {/* Live: a token-route iframe (relative assets + reload on save).
+              Static: route-src on a normal web page; in the desktop shell with
+              the sandbox ON a self-contained sandboxed blob (the shell rejects
+              an opaque subframe's dsh-app requests — see HtmlPreviewFrame /
+              html-preview-inline.ts). Never srcdoc: an unsandboxed srcdoc frame
+              inherits the parent origin. The static preview shows the SAVED
+              file; the draft is only visible in edit mode. */}
+          {liveOn
+            ? <LivePreviewFrame
+                className={css.editorHtml}
+                scope={scope}
+                path={path}
+                title={path}
+                sandboxed={!htmlNoSandbox}
+                onFailed={() => { setLiveFailed(true) }}
+              />
+            : <HtmlPreviewFrame
+                className={css.editorHtml}
+                src={htmlUrl(scope, path)}
+                title={path}
+                sandboxed={!htmlNoSandbox}
+              />}
         </>
       )}
       {selectionSettings.enabled && selectionPopup.popup !== null && createPortal(

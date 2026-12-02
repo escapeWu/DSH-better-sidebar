@@ -122,6 +122,13 @@ export interface SidebarPrefs {
    */
   htmlViewerDefaultUnsafe: boolean
   /**
+   * Whether HTML previews open in LIVE mode (the page's folder served from the
+   * plugin's token route so relative assets load, with reload on save). On by
+   * default; the preview toolbar can still switch a single file back to the
+   * static preview.
+   */
+  htmlViewerLive: boolean
+  /**
    * Clue source enable switches, keyed by source id (`'builtin.files'`,
    * `'my-plugin:docs'`). An ABSENT key means ENABLED — only an explicit
    * `false` turns a source off (its browse and @ entries hide, it is not
@@ -327,6 +334,7 @@ export const SIDEBAR_PREFS_DEFAULTS: SidebarPrefs = {
   customCss: '',
   htmlViewerNoSandbox: false,
   htmlViewerDefaultUnsafe: false,
+  htmlViewerLive: true,
   clueSourcesEnabled: {},
   clueSourcesMentionEnabled: {},
   cluePacksMentionEnabled: true,

@@ -6,6 +6,8 @@
 
 ### Unreleased
 
+- ✨ **Live preview for HTML**: the preview no longer only frames the page itself — it serves the page's folder from a token-scoped local route (`/sidebar/live/<token>/…`), so relative CSS, JavaScript, images, fonts and wasm load from real addresses. Previously the sandboxed frame was an opaque origin without the GUI's auth cookie, so every sub-resource request to `/sidebar/html` was refused and pages rendered unstyled or empty. Saving a file reloads the page over SSE. The frame keeps its original sandbox (never `allow-same-origin`), the toolbar can switch a single file back to the static preview, and a failed start falls back to it; the served root climbs by the page's `../` depth but never above the session workspace, tokens die after 30 idle minutes (8 hours at most), at most 8 run, and `.git` / `.env` / escaping links answer 404. The desktop shell keeps the inlined preview (its protocol rejects an opaque subframe's requests). New setting: "Use live preview for HTML by default" (on).
+
 - **Fix Clues file search, import previews, and Windows tool installation.** File search keeps the total open when more matches are available. Import previews report a storage error if a file blocks the store directory. On Windows, dependency installation prefers the system tar for drive-qualified archive paths and ZIP packages. [#1271](https://github.com/omdsh-dev/DSH-better-sidebar/issues/1271)
 
 ### v0.34.0-alpha.2

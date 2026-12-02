@@ -26,6 +26,17 @@ beforeEach(() => {
   Object.defineProperty(globalThis.navigator, 'language', { value: 'zh-CN', configurable: true })
 })
 
+/**
+ * The static (route-src) preview is what the sandbox contract pins; live
+ * preview has its own lane below. Turn the `htmlViewerLive` pref off so these
+ * cases keep exercising `HtmlPreviewFrame`.
+ */
+function staticStore(): ReturnType<typeof createSidebarStore> {
+  const store = createSidebarStore()
+  store.setPrefs({ ...store.getPrefs(), htmlViewerLive: false })
+  return store
+}
+
 function viewerProps(store: ReturnType<typeof createSidebarStore>, overrides: Partial<FileViewerProps> = {}): FileViewerProps {
   return {
     ctx: CTX,
@@ -41,7 +52,7 @@ function viewerProps(store: ReturnType<typeof createSidebarStore>, overrides: Pa
 
 describe('HTML preview iframe sandbox', () => {
   it('renders the preview iframe with the exact sandbox tokens and no same-origin / top-navigation', () => {
-    const store = createSidebarStore()
+    const store = staticStore()
     const html = renderToString(createElement(TextEditor, viewerProps(store)))
     const iframe = /<iframe[^>]*>/.exec(html)?.[0]
     expect(iframe).toBeDefined()
@@ -60,7 +71,7 @@ describe('HTML preview iframe sandbox', () => {
   })
 
   it('renders the live sandbox status row (green on + temporary unlock action)', () => {
-    const store = createSidebarStore()
+    const store = staticStore()
     const html = renderToString(createElement(TextEditor, viewerProps(store)))
     // Sandbox ON: the green status + the one-tap temporary unlock button.
     expect(html).toContain('沙箱模式：已启用')
@@ -70,8 +81,8 @@ describe('HTML preview iframe sandbox', () => {
   })
 
   it('drops the sandbox attribute with the red warning when the setting is on (no restore action — the global setting owns it)', () => {
-    const store = createSidebarStore()
-    store.setPrefs({ ...store.getPrefs(), htmlViewerNoSandbox: true })
+    const store = staticStore()
+    store.setPrefs({ ...store.getPrefs(), htmlViewerNoSandbox: true, htmlViewerLive: false })
     const html = renderToString(createElement(TextEditor, viewerProps(store)))
     const iframe = /<iframe[^>]*>/.exec(html)?.[0]
     expect(iframe).toBeDefined()
@@ -84,8 +95,8 @@ describe('HTML preview iframe sandbox', () => {
   })
 
   it('starts unsandboxed (red, restorable) when the default-unsafe pref is on', () => {
-    const store = createSidebarStore()
-    store.setPrefs({ ...store.getPrefs(), htmlViewerDefaultUnsafe: true })
+    const store = staticStore()
+    store.setPrefs({ ...store.getPrefs(), htmlViewerDefaultUnsafe: true, htmlViewerLive: false })
     const html = renderToString(createElement(TextEditor, viewerProps(store)))
     const iframe = /<iframe[^>]*>/.exec(html)?.[0]
     expect(iframe).toBeDefined()
@@ -94,6 +105,18 @@ describe('HTML preview iframe sandbox', () => {
     expect(html).toContain('沙箱已关闭')
     expect(html).toContain('恢复沙箱')
     expect(html).not.toContain('临时解锁（不安全）')
+  })
+
+  it('defaults to live preview: the static route frame steps aside for the live status row', () => {
+    const store = createSidebarStore()
+    const html = renderToString(createElement(TextEditor, viewerProps(store)))
+    // The live row offers the way back to the static preview of this file...
+    expect(html).toContain('退出实时预览')
+    expect(html).toContain('实时预览：页面通过本地服务加载同目录资源')
+    // ...and the sandbox row is still there: live never drops the sandbox.
+    expect(html).toContain('沙箱模式：已启用')
+    // The static route-src frame is replaced (its URL must not be framed).
+    expect(html).not.toContain('/sidebar/html/s1/p/a/index.html')
   })
 
   it('markdown preview keeps rendering markdown, not an iframe', () => {

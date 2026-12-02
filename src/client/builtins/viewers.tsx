@@ -1,5 +1,5 @@
 /**
- * The 4 built-in file viewer descriptors (markdown / html / jsonl / code),
+ * The built-in file viewer descriptors (markdown / html / jsonl / media / code),
  * exactly like external plugins register theirs.
  *
  * DSH 0.1.7 ships `ui-sidebar-documentpreview`, its own code / spreadsheet /
@@ -74,6 +74,10 @@ export function builtinViewers(): readonly FileViewerDescriptor[] {
       // page (both warned on).
       settings: {
         toggles: [{
+          key: 'htmlViewerLive',
+          title: () => t('settingsHtmlLiveTitle'),
+          desc: () => t('settingsHtmlLiveDesc'),
+        }, {
           key: 'htmlViewerNoSandbox',
           title: () => t('settingsHtmlSandboxTitle'),
           desc: () => t('settingsHtmlSandboxDesc'),

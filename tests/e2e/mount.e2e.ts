@@ -46,6 +46,18 @@ const SEEDED_FILE = 'hello.txt'
  *  and render a sanitized SVG diagram. */
 const SEEDED_MD_FILE = 'diagram.md'
 
+/**
+ * The live-preview probe: an HTML page whose stylesheet, image and inline
+ * script are all RELATIVE. Under the static sandboxed preview the frame is an
+ * opaque origin without the GUI cookie, so `/sidebar/html` refuses every
+ * sub-resource and the page renders unstyled — the exact bug the live route
+ * exists to fix. `body` background + a laid-out `<img>` are therefore proof
+ * that the folder was really served, and the SSE reload proves it is live.
+ */
+const LIVE_PAGE = 'live-demo.html'
+const LIVE_CSS = 'live-demo.css'
+const LIVE_PNG = 'live-demo.png'
+
 /** A GitHub-style README markdown (badge div, <details> nesting markdown,
  *  inline tags in table cells), opened through the Files window's tree to
  *  prove raw-HTML runs render as sanitized DOM and the TOC outline works. */
@@ -156,6 +168,15 @@ async function seedSession(): Promise<void> {
     '[def]: https://example.com/def',
     '',
   ].join('\n'))
+  writeFileSync(join(WORKSPACE_PATH, LIVE_PAGE), [
+    '<!doctype html>',
+    '<html><head><meta charset="utf-8"><link rel="stylesheet" href="live-demo.css"></head>',
+    '<body><h1 id="title">live preview probe</h1>',
+    '<img id="logo" src="live-demo.png" alt="logo">',
+    '<p id="tick">static</p></body></html>',
+  ].join('\n'))
+  writeFileSync(join(WORKSPACE_PATH, LIVE_CSS), 'body { background-color: rgb(1, 2, 3); }\n')
+  writeFileSync(join(WORKSPACE_PATH, LIVE_PNG), Buffer.from(ONE_PIXEL_PNG, 'base64'))
   // Seeded through the lanes' dual-protocol RPC helper (./host): 0.1.1-rc.x
   // dot endpoints first, 0.1.2-alpha.1+ slash endpoints on 404 fallback, and
   // the request context carries the auth cookie when the launch URL had a
@@ -1448,4 +1469,61 @@ test('the Plugins page can serve the shipped detail document image', async ({ pa
   const body = await response.text()
   expect(body, 'the shipped overview SVG').toContain('<svg')
   expect(body, 'not an empty placeholder').toContain('viewBox')
+})
+
+/**
+ * Live preview ("Go Live") in a real browser: the page's own folder is served
+ * from the token route, so its RELATIVE stylesheet and image load, and a save
+ * reloads the frame. This is the regression the route exists for — the static
+ * sandboxed preview is an opaque origin without the GUI cookie, so every
+ * sub-resource was refused and pages rendered unstyled.
+ */
+test('an HTML file previews live: relative assets load and a save reloads the frame', async ({ page }) => {
+  await page.goto(PAGE_URL, { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('[data-dsh-better-sidebar]')).toBeAttached({ timeout: 90_000 })
+  await dismissOnboarding(page)
+  await sendFirstMessage(page)
+  await page.locator('[data-sidebar-right-expand]').first().click()
+  const pane = page.locator('[data-sidebar-right-panel]')
+  await expect(pane).toBeVisible({ timeout: 30_000 })
+  if (await page.locator('[data-sidebar-right-guide]').count() === 0) {
+    await page.locator('[data-dockkit-add-tab]').first().click()
+  }
+  await page.locator('[data-sidebar-right-guide-entry="files"]').click()
+
+  const row = pane.locator(`[role="button"][title$="${LIVE_PAGE}"]:visible`)
+  await expect(row, `the seeded "${LIVE_PAGE}" must appear in the explorer`).toHaveCount(1, { timeout: 30_000 })
+  await row.click({ position: { x: 8, y: 8 } })
+
+  // The live frame: token route, still sandboxed, never same-origin.
+  const frame = pane.locator('iframe[src*="/sidebar/live/"]')
+  await expect(frame, 'the html viewer must frame the live route').toHaveCount(1, { timeout: 30_000 })
+  const sandbox = await frame.getAttribute('sandbox')
+  expect(sandbox, 'the live preview keeps the sandbox tokens').toContain('allow-scripts')
+  expect(sandbox, 'the live preview must never gain same-origin').not.toContain('allow-same-origin')
+  expect(sandbox, 'the live preview must never navigate the GUI').not.toContain('allow-top-navigation')
+
+  // The RELATIVE stylesheet and image really load (the whole point of the route).
+  const liveFrame = await (async () => {
+    await expect
+      .poll(() => page.frames().filter(candidate => candidate.url().includes('/sidebar/live/')).length, { timeout: 30_000 })
+      .toBeGreaterThan(0)
+    return page.frames().find(candidate => candidate.url().includes('/sidebar/live/'))!
+  })()
+  await expect(liveFrame.locator('#title')).toHaveText('live preview probe', { timeout: 30_000 })
+  await expect
+    .poll(async () => liveFrame.evaluate(() => getComputedStyle(document.body).backgroundColor), { timeout: 30_000 })
+    .toBe('rgb(1, 2, 3)')
+  expect(
+    await liveFrame.evaluate(() => (document.getElementById('logo') as HTMLImageElement | null)?.naturalWidth ?? 0),
+    'the relative image must decode inside the live page',
+  ).toBe(1)
+
+  // Saving the file reaches the page: the injected EventSource reloads it.
+  writeFileSync(join(WORKSPACE_PATH, LIVE_PAGE), [
+    '<!doctype html>',
+    '<html><head><meta charset="utf-8"><link rel="stylesheet" href="live-demo.css"></head>',
+    '<body><h1 id="title">live preview reloaded</h1></body></html>',
+  ].join('\n'))
+  await expect(liveFrame.locator('#title')).toHaveText('live preview reloaded', { timeout: 30_000 })
 })
