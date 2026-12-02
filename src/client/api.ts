@@ -699,6 +699,11 @@ export const api = {
   liveList: () => call<{ servers: LiveSummary[] }>('live.list', {}),
 }
 
+/** Absolute URL of a live server's reload stream (same route, `/__live` segment). */
+export function liveEventsUrl(token: string): string {
+  return hostRouteUrl(`sidebar/live/${token}/__live`).href
+}
+
 /** Absolute URL of a live-preview page (`entry` is already URL-encoded by the host). */
 export function liveUrl(started: LiveStarted): string {
   return hostRouteUrl(`sidebar/live/${started.token}/${started.entry}`).href
